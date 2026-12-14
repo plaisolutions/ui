@@ -4,6 +4,7 @@ Monorepo for the Plai chat SDK:
 
 - `@plaisolutions/client`: framework-agnostic SSE chat client.
 - `@plaisolutions/react`: React hook adapter built on top of `@plaisolutions/client`.
+- `@plaisolutions/app-client`: helpers to build PLai Apps (session verification, host bridge, React hook).
 
 ## Development
 
@@ -34,6 +35,7 @@ If you want to publish manually from your terminal, use a **granular npm access 
 - Publish permission (`read/write`) for:
   - `@plaisolutions/client`
   - `@plaisolutions/react`
+  - `@plaisolutions/app-client`
 - **Bypass 2FA for publish** enabled
 
 Configure the token locally (never commit it):
@@ -48,6 +50,7 @@ Publish in this order:
 ```bash
 pnpm --filter @plaisolutions/client publish --access public
 pnpm --filter @plaisolutions/react publish --access public
+pnpm --filter @plaisolutions/app-client publish --access public
 ```
 
 Verify:
@@ -55,6 +58,7 @@ Verify:
 ```bash
 npm view @plaisolutions/client version
 npm view @plaisolutions/react version
+npm view @plaisolutions/app-client version
 ```
 
 ## Release Automation
@@ -79,10 +83,11 @@ This repo is configured with:
 
 ### Required npm setup (Trusted Publishing)
 
-Before automatic publish can work, configure npm Trusted Publishing for this GitHub repository and both packages:
+Before automatic publish can work, configure npm Trusted Publishing for this GitHub repository and every package:
 
 - `@plaisolutions/client`
 - `@plaisolutions/react`
+- `@plaisolutions/app-client`
 
 In npm package settings, add this repository as a trusted publisher for GitHub Actions (OIDC).
 
