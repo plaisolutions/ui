@@ -43,6 +43,75 @@ describe("usePlaiHost", () => {
 })
 
 describe("usePlaiHost inside an iframe", () => {
+  const original = {
+    parent: Object.getOwnPropertyDescriptor(window, "parent"),
+    top: Object.getOwnPropertyDescriptor(window, "top"),
+  }
+
+  function embedIn(parent: { postMessage: ReturnType<typeof vi.fn> }) {
+    Object.defineProperty(window, "parent", {
+      value: parent,
+      configurable: true,
+    })
+    Object.defineProperty(window, "top", { value: parent, configurable: true })
+  }
+
+  function restoreWindow() {
+    if (original.parent)
+      Object.defineProperty(window, "parent", original.parent)
+    if (original.top) Object.defineProperty(window, "top", original.top)
+  }
+
+  // jsdom's MessageEvent only takes a real Window as `source`.
+  function hostMessage(source: unknown, data: unknown) {
+    const event = new Event("message")
+    Object.defineProperties(event, {
+      source: { value: source },
+      origin: { value: "https://dashboard.example" },
+      data: { value: data },
+    })
+    window.dispatchEvent(event)
+  }
+
+  function sentTypes(parent: { postMessage: ReturnType<typeof vi.fn> }) {
+    return parent.postMessage.mock.calls.map(([message]) => message.type)
+  }
+
+  it("asks the host for the token on mount when the URL has none", () => {
+    const parent = { postMessage: vi.fn() }
+    embedIn(parent)
+    window.history.replaceState(null, "", "/embed?instanceId=inst_1&theme=dark")
+    try {
+      const { result } = renderHook(() => usePlaiHost())
+      expect(result.current.sessionToken).toBe("")
+      expect(sentTypes(parent)).toContain("app:request-token")
+
+      act(() =>
+        hostMessage(parent, {
+          source: "plai-host",
+          type: "host:token",
+          token: "from-host",
+        }),
+      )
+      expect(result.current.sessionToken).toBe("from-host")
+    } finally {
+      restoreWindow()
+    }
+  })
+
+  it("does not ask for the token when the URL already has one", () => {
+    const parent = { postMessage: vi.fn() }
+    embedIn(parent)
+    window.history.replaceState(null, "", "/embed?token=t0&instanceId=inst_1")
+    try {
+      const { result } = renderHook(() => usePlaiHost())
+      expect(result.current.sessionToken).toBe("t0")
+      expect(sentTypes(parent)).not.toContain("app:request-token")
+    } finally {
+      restoreWindow()
+    }
+  })
+
   it("does not lose calls made from a child's mount effect", () => {
     const parent = { postMessage: vi.fn() }
     const original = {

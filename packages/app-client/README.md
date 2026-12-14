@@ -22,13 +22,18 @@ npm install @plaisolutions/app-client
    the project and the user) and loads your app's URL in an iframe:
 
    ```text
-   https://your-app.example.com/embed?token=<session token>&instanceId=<id>&theme=light
+   https://your-app.example.com/embed?instanceId=<id>&theme=light
    ```
 
-3. Your server verifies the token with PLai and gets the user, their role in
-   the project and the app's config for this project.
-4. While the app is open, the dashboard keeps the token fresh and tells the
-   app when the theme changes, through `postMessage`.
+   The session token is **not** in the URL, so it never ends up in server or
+   proxy logs.
+3. Your app asks the dashboard for the token (`app:request-token`) and gets it
+   over `postMessage` (`host:token`). `usePlaiHost` does this for you on mount.
+4. Your app sends the token to its own server (`Authorization: Bearer`), which
+   verifies it with PLai and gets the user, their role in the project and the
+   app's config for this project.
+5. While the app is open, the dashboard keeps the token fresh and tells the
+   app when the theme changes.
 
 ## Server
 
@@ -40,21 +45,25 @@ const plai = createAppServerClient({ apiUrl: process.env.PLAI_API_URL! })
 
 ### Verify the session
 
-```ts
-// app/embed/page.tsx (Next.js App Router)
-export default async function Embed({ searchParams }) {
-  const { token } = await searchParams
-  const session = await plai.verifySession(token)
-  if (!session) return <p>Invalid or expired session. Open the app again from PLai.</p>
+The embed page itself has no token when it renders: verify it in the API
+routes the browser calls with it.
 
-  return <App projectId={session.project_id} role={session.role} />
+```ts
+// app/api/session/route.ts (Next.js App Router)
+export async function POST(request: Request) {
+  const session = await plai.verifySession(getSessionToken(request))
+  if (!session) return Response.json({ error: "Unauthorized" }, { status: 401 })
+
+  // Send the browser what it needs to render, never the config.
+  return Response.json({ projectId: session.project_id, role: session.role })
 }
 ```
 
 `verifySession` returns `null` for a missing, invalid or expired token, and
 throws `PlaiAppApiError` when PLai cannot be reached, so an outage is not
 mistaken for a bad token. `session.config` is the app's config for this
-project, decrypted: keep it on the server.
+project, decrypted: keep it on the server. `getSessionToken` reads
+`Authorization: Bearer`, then a `?token=` query parameter.
 
 ### Call PLai on behalf of the user
 
@@ -122,16 +131,15 @@ host.onTheme((theme) => document.documentElement.classList.toggle("dark", theme 
 host.themeReady()
 host.ready()
 
-// Before calling your own API, make sure the token is still fresh:
-const token = await host.requestToken()
+// Ask the dashboard for the session token, and again whenever you need a
+// fresh one. It resolves with "" if the dashboard does not answer in time.
+const token = await host.requestToken({ timeoutMs: 10_000 })
+host.onToken((fresh) => { /* the dashboard refreshed it */ })
 ```
 
-> **Known limitation.** Today the PLai dashboard only sends `host:token` and
-> `host:theme` to PLai's own apps host. An app served from another origin gets
-> its initial token and theme from the iframe URL, but no refreshed token
-> (sessions last 1 hour) and no live theme changes, and `requestToken()` waits
-> its full timeout before returning the current token. This is being fixed in
-> the dashboard; the bridge needs no change for it.
+The dashboard sends `host:token` and `host:theme` only to the origin of the
+app's registered URL, so your app must be served from that origin (no
+redirect to another domain).
 
 Set `hostOrigin` to the PLai dashboard you deploy against: messages from any
 other origin are ignored, and the app only posts to that origin. Without it,
@@ -149,6 +157,7 @@ export function App() {
   useEffect(() => host.ready(), [host.ready])
 
   async function ask(question: string) {
+    if (!host.sessionToken) return // still waiting for the dashboard
     const res = await fetch("/api/ask", {
       method: "POST",
       headers: { Authorization: `Bearer ${host.sessionToken}` },
@@ -158,11 +167,16 @@ export function App() {
   }
 
   if (!host.themeReady) return null
+  if (!host.sessionToken) return <p>Connecting to PLai…</p>
   // ...
 }
 ```
 
-`usePlaiHost` returns `sessionToken` (kept fresh), `theme`, `themeReady`,
+On mount, `usePlaiHost` asks the dashboard for the session token when the URL
+has none. `sessionToken` is `""` until it arrives (outside PLai it stays
+empty), then the hook keeps it fresh.
+
+`usePlaiHost` returns `sessionToken`, `theme`, `themeReady`,
 `instanceId`, `requestFreshToken()` and the lifecycle calls `ready`,
 `loading`, `idle`, `error`, `notification` and `minimize`.
 
@@ -177,7 +191,7 @@ export function App() {
 | app → host | `app:theme-ready` | the theme is applied, the iframe can be shown |
 | app → host | `app:request-theme`, `app:request-token` | ask for `host:theme` / `host:token` |
 | host → app | `host:theme` | `{ theme: "light" \| "dark" }` |
-| host → app | `host:token` | `{ token }`: a fresh app session token |
+| host → app | `host:token` | `{ token }`: the app session token, first or refreshed |
 
 ## Hosting your app
 
