@@ -1,0 +1,46 @@
+{
+  "name": "@plaisolutions/app-client",
+  "version": "0.0.0",
+  "description": "Helpers to build PLai Apps: verify app sessions on your server, talk to the PLai host from the iframe, and call PLai on behalf of the user.",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/plaisolutions/ui",
+    "directory": "packages/app-client"
+  },
+  "keywords": ["plai", "plai-apps", "iframe", "postMessage"],
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "import": "./dist/server.js"
+    },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "import": "./dist/react.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsdown src/index.ts src/server.ts src/react.ts --format esm --dts --clean --external react",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "biome lint src"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "jsdom": "^26.1.0",
+    "tsdown": "^0.15.5"
+  }
+}
