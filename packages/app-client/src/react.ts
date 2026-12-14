@@ -19,7 +19,10 @@ export type UsePlaiHostOptions = Pick<HostBridgeOptions, "hostOrigin"> & {
 export type PlaiHost = {
   /** Instance id from the iframe URL, `null` until mounted or outside PLai. */
   instanceId: string | null
-  /** Current app session token. Kept fresh when the host refreshes it. */
+  /**
+   * Current app session token, `""` until the host sends it. The hook asks the
+   * host for it on mount and keeps it fresh when the host refreshes it.
+   */
   sessionToken: string
   /** Host theme. `"light"` until the real one is known. */
   theme: PlaiTheme
@@ -40,10 +43,14 @@ function initialToken(): string {
   return new URLSearchParams(window.location.search).get("token") ?? ""
 }
 
+/** How long the mount-time token request waits for the host. */
+const INITIAL_TOKEN_TIMEOUT_MS = 10_000
+
 /**
  * React binding of the host bridge. Use it once, near the root of the app.
  * It tells the host when the theme is applied (`app:theme-ready`), asks for
- * the current theme, and keeps `sessionToken` and `theme` up to date.
+ * the current theme and, when the iframe URL carries none, for the session
+ * token, and keeps `sessionToken` and `theme` up to date.
  */
 export function usePlaiHost(options: UsePlaiHostOptions = {}): PlaiHost {
   const { toggleDarkClass = false } = options
@@ -86,6 +93,12 @@ export function usePlaiHost(options: UsePlaiHostOptions = {}): PlaiHost {
     bridge.themeReady()
     // The host may have sent its theme before this listener existed: ask again.
     bridge.requestTheme()
+    // The PLai dashboard does not put the session token in the iframe URL: the
+    // app asks for it and the host answers with host:token, which the
+    // listener above stores.
+    if (!bridge.getToken()) {
+      void bridge.requestToken({ timeoutMs: INITIAL_TOKEN_TIMEOUT_MS })
+    }
 
     return () => {
       offToken()
