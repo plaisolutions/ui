@@ -1,6 +1,6 @@
 {
   "name": "@plaisolutions/app-client",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Helpers to build PLai Apps: verify app sessions on your server, talk to the PLai host from the iframe, and call PLai on behalf of the user.",
   "type": "module",
   "repository": {
