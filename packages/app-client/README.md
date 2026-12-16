@@ -6,7 +6,8 @@ an iframe, for the users of a project.
 - **`@plaisolutions/app-client/server`**: on your server, check who opened the
   app, read its config and call PLai on behalf of the user.
 - **`@plaisolutions/app-client`**: in the browser, talk to the PLai dashboard
-  (ready state, theme, fresh session tokens).
+  (ready state, theme, fresh session tokens). It also has the types and the JSON
+  Schema of the [app manifest](#the-app-manifest).
 - **`@plaisolutions/app-client/react`**: the same, as a React hook.
 
 ## Install
@@ -254,6 +255,106 @@ empty), then the hook keeps it fresh.
 | app → host | `app:request-theme`, `app:request-token` | ask for `host:theme` / `host:token` |
 | host → app | `host:theme` | `{ theme: "light" \| "dark" }` |
 | host → app | `host:token` | `{ token }`: the app session token, first or refreshed |
+
+## The app manifest
+
+The manifest describes your app to PLai: its name, the page to open in the
+iframe and the settings a project admin fills in. Serve it as JSON at a public
+URL, by convention `/.well-known/plai-app.json`. An organization admin adds your
+app to PLai by pasting that URL: PLai fetches the manifest, shows it to the
+admin for review and keeps a copy.
+
+```json
+{
+  "manifest_version": 1,
+  "name": "Ask an Agent",
+  "description": "Ask one of your project's agents a question.",
+  "icon_url": "https://ask.example.com/icon.png",
+  "category": "PRODUCTIVITY",
+  "iframe_url": "https://ask.example.com/embed",
+  "developer": { "name": "Example Inc.", "url": "https://example.com" },
+  "config": [
+    {
+      "key": "agent_id",
+      "label": "Agent",
+      "type": "string",
+      "required": true,
+      "description": "Id or slug of the agent to ask."
+    }
+  ]
+}
+```
+
+| Field | Required | Rules |
+| --- | --- | --- |
+| `manifest_version` | yes | `1`. |
+| `name` | yes | 1 to 80 characters. |
+| `description` | no | Up to 500 characters. |
+| `icon_url` | no | `https`, on the manifest's origin. |
+| `category` | no | `ANALYTICS`, `PRODUCTIVITY`, `COMMUNICATION`, `INTEGRATION`, `ORGANIZATION` or `OTHER` (default). |
+| `iframe_url` | yes | Absolute `https` URL on the manifest's origin. |
+| `developer` | no | `name` and an `https` `url`. Shown to the admin as declared, not verified. |
+| `config` | no | Up to 50 fields (below). |
+
+Each `config` field has a `key` (`a-z`, `0-9` and `_`, starting with a letter,
+unique), a `label`, a `type` (`string`, `url`, `number`, `boolean` or
+`secret`), and optionally `required` (default `true`), a `description` and a
+`default` of the field's type. Your server reads the values in
+`session.config[key]`. `secret` values (API keys, connection strings) are stored
+encrypted, shown as password fields and cannot have a default.
+
+PLai also checks:
+
+- **Same origin.** `iframe_url` and `icon_url` must be on the manifest's
+  origin. That origin is the only thing PLai can verify, so it is the domain the
+  admin approves and the one that receives the users' session tokens.
+- **How it is served.** `https`, a public address, no redirects,
+  `Content-Type: application/json`, an answer in under 5 seconds and at most
+  64 KiB.
+- **What the admin approved.** PLai fetches the manifest again when the admin
+  confirms and adds the app only if it has not changed since the preview. Serve
+  the same bytes on every request (no timestamps or random values).
+
+Unknown fields are ignored, so a manifest written for a later version still
+works here.
+
+### Serving it from Next.js
+
+`defineManifest` type-checks the manifest (it returns it unchanged), so a typo
+or a missing field fails at build time. `resolveManifest` turns paths into
+absolute URLs on the origin the request came to, so the same code works on your
+domain and on preview deployments.
+
+```ts
+// app/.well-known/plai-app.json/route.ts
+import { defineManifest, resolveManifest } from "@plaisolutions/app-client"
+
+const manifest = defineManifest({
+  manifest_version: 1,
+  name: "Ask an Agent",
+  category: "PRODUCTIVITY",
+  iframe_url: "/embed",
+  config: [{ key: "agent_id", label: "Agent", type: "string" }],
+})
+
+export function GET(request: Request) {
+  return Response.json(resolveManifest(manifest, new URL(request.url).origin))
+}
+```
+
+### Validating it
+
+`plaiAppManifestSchema` is the JSON Schema (draft 2020-12) of the manifest, for
+editors and CI. It checks the shape, but not the same-origin rule or the unique
+keys, which depend on where the manifest is served.
+
+```ts
+import Ajv2020 from "ajv/dist/2020"
+import { plaiAppManifestSchema } from "@plaisolutions/app-client"
+
+const validate = new Ajv2020().compile(plaiAppManifestSchema)
+if (!validate(manifest)) console.error(validate.errors)
+```
 
 ## Hosting your app
 
