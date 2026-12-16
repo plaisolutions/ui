@@ -93,19 +93,81 @@ only on your server and never send it to the browser.
 
 ### Calls without a user: the service key
 
-When the app is installed in a project, PLai shows a **service key** once. Use
-it for server-to-server calls that have no user session, for example an
-agent's HTTP tool calling your app (`Authorization: Bearer <service key>`):
+The session token only exists while a user has the app open. When something
+else needs to call your app's server, such as one of the project's agents
+through an HTTP tool, the call carries the installation's **service key**
+instead.
+
+- **One per installation.** Each project that installs your app gets its own
+  key.
+- **It identifies the project.** `getServiceConfig()` turns the key into the
+  installation's `project_id` and config. Your app knows which project the
+  call is for without reading it from the request.
+- **It is a secret.** Anyone with the key can read the installation's config,
+  which may hold the app's own secrets (a database URL, an API key).
+
+The service key is not a replacement for the session token: a user in the
+dashboard always goes through the app session. The key is only for automated
+calls.
+
+#### Getting the key
+
+- **When the app is installed** in a project, PLai shows the key **once**.
+  Copy it then: it cannot be read again.
+- **If it is lost**, a project admin can rotate it in the app's configuration
+  in the project. Rotating creates a new key and the old one stops working
+  immediately.
+
+#### Letting an agent call your app
+
+1. In PLai, create a **Credential** of type **Bearer** and paste the key into
+   it. Do not put the key in an agent's instructions, in the chat or in your
+   repository.
+2. Give the agent an **HTTP tool** that calls your app's endpoint and uses that
+   credential. Every request then carries
+   `Authorization: Bearer <service key>`.
+3. In your endpoint, resolve the key with `getServiceConfig()` and act only on
+   the project it returns:
 
 ```ts
+// app/api/tasks/complete/route.ts
 import { getBearerToken } from "@plaisolutions/app-client/server"
 
 export async function POST(request: Request) {
   const installation = await plai.getServiceConfig(getBearerToken(request))
-  if (!installation) return Response.json({ error: "Invalid key" }, { status: 401 })
-  // installation.project_id, installation.config
+  if (!installation) return Response.json({ error: "Invalid service key" }, { status: 401 })
+
+  const { taskId } = await request.json()
+  // Scope the write to the key's project, never to a project id from the body.
+  await db.tasks.complete({ id: taskId, projectId: installation.project_id })
+  return Response.json({ ok: true })
 }
 ```
+
+`getServiceConfig()` returns `null` when the key is missing or PLai rejects
+it, and throws `PlaiAppApiError` if PLai cannot be reached.
+
+#### Use cases
+
+- **An agent updates your app.** A task tracker installed in a project exposes
+  `POST /api/tasks/complete`. The project's agent marks tasks as done when a
+  user asks for it in a conversation, and the user sees the change the next
+  time they open the app.
+- **An agent reads your app's data.** A reporting app exposes
+  `POST /api/reports/summary`. An agent calls it to answer questions such as
+  "how did sales go this week?", with the data of its own project only.
+
+In both cases the app needs no per-project setup of its own: the database URL
+or any other setting comes from the installation's `config`.
+
+#### Good practices
+
+- Keep the key only in the PLai credential, and never log it.
+- The key decides the project. Ignore any project id in the request body, so a
+  caller cannot reach another project's data.
+- Rotating breaks every tool that uses the old key until you update the
+  credential.
+- Rotate the key if it may have leaked.
 
 ### API
 
